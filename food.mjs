@@ -21,63 +21,104 @@ async function open(t) {
   }
   return c;
 }
-// Single local presenter. Keep the OAuth flow and tokens only in process memory.
+// Local demos share one presenter's account. Hosted OAuth is scoped to
+// each browser's encrypted, HttpOnly session and survives a cold start.
+function credentials(data) {
+  const { redirectUrl, state } = data;
+  return {
+    redirectUrl,
+    state: () => state,
+    clientMetadata: {
+      client_name: "Campus Drop",
+      redirect_uris: [redirectUrl],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    },
+    clientInformation: () => data.info,
+    saveClientInformation: (v) => {
+      data.info = v;
+    },
+    tokens: () => data.tokens,
+    saveTokens: (v) => {
+      data.tokens = v;
+    },
+    saveCodeVerifier: (v) => {
+      data.verifier = v;
+    },
+    codeVerifier: () => data.verifier,
+    redirectToAuthorization: (url) => {
+      data.target = url.href;
+    },
+  };
+}
 export function mount(app, port) {
   app.get("/connect", async (req, res) => {
-    const state = randomUUID(),
-      redirectUrl = "http://localhost:" + port + "/callback";
-    let target, info, tokens, verifier;
-    const provider = {
-      redirectUrl,
-      state: () => state,
-      clientMetadata: {
-        client_name: "Campus Drop",
-        redirect_uris: [redirectUrl],
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-        token_endpoint_auth_method: "none",
-      },
-      clientInformation: () => info,
-      saveClientInformation: (v) => (info = v),
-      tokens: () => tokens,
-      saveTokens: (v) => (tokens = v),
-      saveCodeVerifier: (v) => (verifier = v),
-      codeVerifier: () => verifier,
-      redirectToAuthorization: (url) => (target = url),
+    const data = {
+      state: randomUUID(),
+      until: Date.now() + 300000,
+      redirectUrl:
+        (req.review ? "https://" + req.hostname : "http://localhost:" + port) +
+        "/callback",
     };
     try {
-      session = await open(transport(provider));
+      const c = await open(transport(credentials(data)));
+      if (req.review) {
+        req.review.food = data;
+        await req.review.save();
+        await c.close();
+      } else session = c;
       return res.redirect("/?mcp=ok");
     } catch {
-      if (!target || target.protocol !== "https:")
+      if (!data.target || new URL(data.target).protocol !== "https:")
         return res.redirect("/?mcp=failed");
-      pending = { state, provider, until: Date.now() + 300000 };
-      res.redirect(target.href);
+      const target = data.target;
+      delete data.target;
+      if (req.review) {
+        req.review.pending = data;
+        await req.review.save();
+      } else pending = data;
+      res.redirect(target);
     }
   });
   app.get("/callback", async (req, res) => {
+    const data = req.review ? req.review.pending : pending;
     if (
-      !pending ||
-      Date.now() > pending.until ||
-      req.query.state !== pending.state ||
+      !data ||
+      Date.now() > data.until ||
+      req.query.state !== data.state ||
       typeof req.query.code !== "string"
     )
       return res.redirect("/?mcp=failed");
-    const t = transport(pending.provider);
-    pending = null;
+    const t = transport(credentials(data));
+    if (req.review) delete req.review.pending;
+    else pending = null;
     try {
       await t.finishAuth(req.query.code);
-      session = await open(t);
+      const c = await open(t);
+      if (req.review) {
+        delete data.state;
+        delete data.until;
+        delete data.verifier;
+        req.review.food = data;
+        await req.review.save();
+        await c.close();
+      } else session = c;
       res.redirect("/?mcp=ok");
     } catch {
       res.redirect("/?mcp=failed");
     }
   });
   app.post("/api/disconnect", async (req, res) => {
-    const c = session;
-    session = null;
-    pending = null;
-    await c?.close().catch(() => {});
+    if (req.review) {
+      delete req.review.food;
+      delete req.review.pending;
+      await req.review.save();
+    } else {
+      const c = session;
+      session = pending = null;
+      await c?.close().catch(() => {});
+    }
     res.json({ ok: true });
   });
   app.get("/api/search", async (req, res) => {
@@ -110,7 +151,11 @@ export function mount(app, port) {
     const reply = (payload) =>
       res.json({ ...payload, tool, ms: Date.now() - start });
     try {
-      const c = session || (guest = await open(transport()));
+      const auth = req.review?.food;
+      const oldToken = auth?.tokens?.access_token;
+      const c =
+        (!req.review && session) ||
+        (guest = await open(transport(auth ? credentials(auth) : undefined)));
       if (!c.foodTools.includes(tool))
         return reply({
           live: false,
@@ -118,11 +163,13 @@ export function mount(app, port) {
           items: [],
         });
       const result = await c.callTool({ name: tool, arguments: args });
+      if (auth && oldToken !== auth.tokens?.access_token)
+        await req.review.save();
       reply(normalise(result, tool));
     } catch (e) {
       reply({
         live: false,
-        reason: session
+        reason: connected(req)
           ? "Swiggy request failed. Reconnect to retry."
           : "Sign in for live results.",
         items: [],
@@ -132,4 +179,5 @@ export function mount(app, port) {
     }
   });
 }
-export const connected = () => !!session;
+export const connected = (req) =>
+  req.review ? !!req.review.food?.tokens : !!session;

@@ -132,7 +132,7 @@ function App() {
       const r = await api("state");
       set((old) => (old && old.version > r.version ? old : r));
     } catch {
-      E("Cannot reach the local demo. Reconnecting…");
+      E("Cannot reach the demo. Reconnecting…");
     }
   }
   useEffect(() => {
@@ -878,7 +878,9 @@ function App() {
                 >
                   Open second student view <ArrowUpRight />
                 </a>
-                <p>This link opens on this computer only.</p>
+                <p>
+                  Open this link in the same browser to share your demo pool.
+                </p>
               </>
             ) : (
               p && (

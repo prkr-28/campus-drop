@@ -14,7 +14,7 @@ const browser = await chromium.launch({
 const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 p.setDefaultTimeout(7000);
 p.on("pageerror", (e) => console.error(e));
-await p.goto("http://localhost:4173");
+await p.goto(process.env.DEMO_URL || "http://localhost:4173");
 await p.waitForSelector(".hero");
 await p.evaluate(() => document.fonts.ready);
 

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build && node -e \"require('fs').mkdirSync('static-output',{recursive:true})\"",
+  "outputDirectory": "static-output",
+  "functions": {
+    "api/index.mjs": { "includeFiles": "dist/**", "maxDuration": 60 }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+}

@@ -1,0 +1,7 @@
+.env*
+node_modules/
+dist/
+test-results/
+static-output/
+.git/
+*.log
