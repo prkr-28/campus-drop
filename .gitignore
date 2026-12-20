@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+*.log
+test-results/
+
+
+.vercel/
+web/
+static-output/
