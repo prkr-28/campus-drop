@@ -12,9 +12,11 @@ const browser = await chromium.launch({
   headless: true,
 });
 const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-p.setDefaultTimeout(7000);
+p.setDefaultTimeout(process.env.DEMO_URL ? 30000 : 7000);
 p.on("pageerror", (e) => console.error(e));
-await p.goto(process.env.DEMO_URL || "http://localhost:4173");
+await p.goto(process.env.DEMO_URL || "http://localhost:4173", {
+  waitUntil: "domcontentloaded",
+});
 await p.waitForSelector(".hero");
 await p.evaluate(() => document.fonts.ready);
 
@@ -48,7 +50,7 @@ try {
   await cap.fill("18");
   await click("Save limits");
   await has("Published");
-  await p.reload();
+  await p.reload({ waitUntil: "domcontentloaded" });
   await click("Manage pool");
   assert.equal(await cap.inputValue(), "18");
   await snap("settings");
@@ -94,7 +96,7 @@ try {
     if (run) await click("Hostel runner Block A · +₹15");
     await click(run ? "Join drop · ₹167" : "Join drop · ₹152");
     await has("12 students joined");
-    await p.reload();
+    await p.reload({ waitUntil: "domcontentloaded" });
     await click("My drop");
     await has("12 students joined");
     await demo("Close pool at 8:30 PM");
